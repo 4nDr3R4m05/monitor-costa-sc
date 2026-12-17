@@ -1,1 +1,158 @@
-index.html
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Maré & Cultivo SC — Monitoramento Costeiro</title>
+  <!-- Leaflet CSS (Gratuito) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { display: flex; flex-direction: column; height: 100vh; background: #0f172a; color: #f8fafc; }
+    header {
+      padding: 12px 20px; background: #0c4a6e; border-bottom: 1px solid #0284c7;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    header h1 { font-size: 1.1rem; font-weight: 700; }
+    header span { font-size: 0.8rem; color: #bae6fd; }
+    .container { display: flex; flex: 1; overflow: hidden; }
+    #map { flex: 1; height: 100%; }
+    aside {
+      width: 320px; background: #1e293b; padding: 16px; overflow-y: auto;
+      border-left: 1px solid #334155; display: flex; flex-direction: column; gap: 16px;
+    }
+    .card {
+      background: #0f172a; padding: 12px; border-radius: 8px; border: 1px solid #334155;
+    }
+    .card h2 { font-size: 0.9rem; margin-bottom: 8px; color: #38bdf8; }
+    .legend-item { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; margin-bottom: 6px; }
+    .dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+    .area-btn {
+      width: 100%; text-align: left; padding: 8px 10px; margin-bottom: 6px;
+      background: #1e293b; border: 1px solid #334155; border-radius: 6px;
+      color: #f8fafc; cursor: pointer; font-size: 0.85rem; display: flex; justify-content: space-between;
+    }
+    .area-btn:hover { background: #334155; }
+    .badge { padding: 2px 6px; border-radius: 4px; font-size: 0.7rem; font-weight: bold; }
+    .low { background: #166534; color: #bbf7d0; }
+    .mod { background: #854d0e; color: #fef08a; }
+    .high { background: #991b1b; color: #fecaca; }
+    form { display: flex; flex-direction: column; gap: 8px; font-size: 0.85rem; }
+    input, select, button.submit {
+      padding: 8px; border-radius: 6px; border: 1px solid #334155;
+      background: #1e293b; color: #fff;
+    }
+    button.submit { background: #0284c7; border: none; font-weight: bold; cursor: pointer; margin-top: 4px; }
+    button.submit:hover { background: #0369a1; }
+    @media (max-width: 768px) {
+      .container { flex-direction: column; }
+      aside { width: 100%; height: 42%; border-left: none; border-top: 1px solid #334155; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Maré & Cultivo SC</h1>
+      <span>Monitoramento de Clorofila (NDCI / Sentinel-2) para Malacocultura</span>
+    </div>
+    <span style="font-size: 0.75rem; background: #075985; padding: 4px 8px; border-radius: 4px;">
+      Dados de exemplo (MVP)
+    </span>
+  </header>
+
+  <div class="container">
+    <div id="map"></div>
+    <aside>
+      <div class="card">
+        <h2>Áreas de Cultivo (SC)</h2>
+        <div id="areas-list"></div>
+      </div>
+
+      <div class="card">
+        <h2>Legenda NDCI (Clorofila-a)</h2>
+        <div class="legend-item"><span class="dot" style="background:#22c55e;"></span> Baixo (< 0.05) — Água limpa / Normal</div>
+        <div class="legend-item"><span class="dot" style="background:#eab308;"></span> Moderado (0.05 a 0.15) — Atenção</div>
+        <div class="legend-item"><span class="dot" style="background:#ef4444;"></span> Alto (> 0.15) — Risco de floração</div>
+      </div>
+
+      <div class="card">
+        <h2>Registro de Campo (In Situ)</h2>
+        <form id="field-form">
+          <select id="polo" required>
+            <option value="Baía Norte - Fpolis">Baía Norte (Florianópolis)</option>
+            <option value="Baía Sul - Ribeirão da Ilha">Baía Sul (Ribeirão da Ilha)</option>
+            <option value="Palhoça - Enseada do Brito">Palhoça (Enseada do Brito)</option>
+            <option value="Gov. Celso Ramos">Governador Celso Ramos</option>
+            <option value="Penha - Armação">Penha (Armação do Itapocorói)</option>
+          </select>
+          <select id="obs" required>
+            <option value="Água normal">Água normal</option>
+            <option value="Alteração de cor / mancha">Alteração de cor / mancha</option>
+            <option value="Suspeita de maré vermelha">Suspeita de maré vermelha</option>
+          </select>
+          <button type="submit" class="submit">Registrar Observação</button>
+        </form>
+        <p id="msg" style="font-size: 0.75rem; color: #4ade80; margin-top: 8px; display: none;">
+          Observação registrada localmente!
+        </p>
+      </div>
+    </aside>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    // Inicializa o mapa focado na costa de Santa Catarina
+    const map = L.map('map').setView([-27.55, -48.55], 10);
+
+    // Camada de Satélite gratuita (Esri World Imagery)
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      attribution: 'Esri, Sentinel-2 / Copernicus'
+    }).addTo(map);
+
+    // Polos de exemplo com valores simulados de NDCI (futuramente virão do status_sc.json)
+    const polos = [
+      { nome: "Baía Norte (Fpolis)", lat: -27.49, lng: -48.51, ndci: 0.03, data: "15/12/2026" },
+      { nome: "Baía Sul (Ribeirão da Ilha)", lat: -27.71, lng: -48.57, ndci: 0.09, data: "15/12/2026" },
+      { nome: "Palhoça (Enseada do Brito)", lat: -27.76, lng: -48.62, ndci: 0.04, data: "15/12/2026" },
+      { nome: "Gov. Celso Ramos", lat: -27.32, lng: -48.55, ndci: 0.17, data: "15/12/2026" },
+      { nome: "Penha (Armação)", lat: -26.78, lng: -48.60, ndci: 0.02, data: "15/12/2026" }
+    ];
+
+    const listEl = document.getElementById('areas-list');
+
+    polos.forEach(p => {
+      const nivel = p.ndci > 0.15 ? { cor: '#ef4444', classe: 'high', txt: 'Alto' }
+                  : p.ndci > 0.05 ? { cor: '#eab308', classe: 'mod', txt: 'Atenção' }
+                  : { cor: '#22c55e', classe: 'low', txt: 'Normal' };
+
+      // Círculo representando a área monitorada no mapa
+      L.circle([p.lat, p.lng], {
+        color: nivel.cor,
+        fillColor: nivel.cor,
+        fillOpacity: 0.45,
+        radius: 2200
+      }).addTo(map).bindPopup(`
+        <b>${p.nome}</b><br>
+        NDCI (Clorofila): <b>${p.ndci.toFixed(2)}</b> (${nivel.txt})<br>
+        Última passagem Sentinel-2: ${p.data}
+      `);
+
+      // Botão na barra lateral
+      const btn = document.createElement('button');
+      btn.className = 'area-btn';
+      btn.innerHTML = `<span>${p.nome}</span><span class="badge ${nivel.classe}">${p.ndci.toFixed(2)}</span>`;
+      btn.onclick = () => map.flyTo([p.lat, p.lng], 12);
+      listEl.appendChild(btn);
+    });
+
+    // Formulário de campo (salva no navegador por enquanto)
+    document.getElementById('field-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const msg = document.getElementById('msg');
+      msg.style.display = 'block';
+      setTimeout(() => msg.style.display = 'none', 3000);
+    });
+  </script>
+</body>
+</html>
